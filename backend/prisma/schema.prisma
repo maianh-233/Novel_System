@@ -140,27 +140,28 @@ model Passage {
 
 /// "Xoá" câu đã dùng = ngừng dùng (giống Vocabulary) để không hỏng lịch sử bài làm.
 model Question {
-  id          String               @id @default(cuid())
-  type        QuestionType
-  prompt      String
-  hint        String?
+  id              String               @id @default(cuid())
+  type            QuestionType
+  prompt          String
+  hint            String?
   /// Lựa chọn (dạng chọn) hoặc cụm từ (sắp xếp); [] với dạng gõ.
-  options     Json                 @default("[]")
+  options         Json                 @default("[]")
   /// Dạng chọn: [vị trí đáp án]; dạng gõ / sắp xếp: các đáp án chấp nhận.
-  answers     Json                 @default("[]")
-  explanation String?
-  grammarTag  String?
-  level       Int                  @default(1)
+  answers         Json                 @default("[]")
+  explanation     String?
+  grammarTag      String?
+  level           Int                  @default(1)
   /// null = dùng cho cả hai cấp học.
-  stage       Stage?               @default(secondary)
-  passage     Passage?             @relation(fields: [passageId], references: [id])
-  passageId   String?
-  status      VocabularyStatus     @default(ACTIVE)
-  lessons     LessonQuestion[]
-  examItems   ExamItem[]
-  playAnswers PlayQuestionAnswer[]
-  createdAt   DateTime             @default(now())
-  updatedAt   DateTime             @updatedAt
+  stage           Stage?               @default(secondary)
+  passage         Passage?             @relation(fields: [passageId], references: [id])
+  passageId       String?
+  status          VocabularyStatus     @default(ACTIVE)
+  lessons         LessonQuestion[]
+  examItems       ExamItem[]
+  playAnswers     PlayQuestionAnswer[]
+  practiceAnswers PracticeAnswer[]
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
 
   @@index([type, status])
   @@index([grammarTag])
@@ -285,28 +286,33 @@ model ExamAnswer {
 enum AssignmentKind {
   lesson_game
   exam
+  practice
 }
 
 /// Bài tập về nhà. Tiến độ không lưu riêng: tính từ PlaySession / ExamAttempt có sẵn.
 model Assignment {
-  id        String            @id @default(cuid())
-  title     String
-  note      String?
-  kind      AssignmentKind
+  id           String            @id @default(cuid())
+  title        String
+  note         String?
+  kind         AssignmentKind
   /// Bài game: Unit + game; chỉ tính lượt chơi từ lúc giao bài (`createdAt`).
-  lesson    Lesson?           @relation(fields: [lessonId], references: [id], onDelete: Cascade)
-  lessonId  String?
-  gameSlug  String?
-  minStars  Int               @default(1)
+  lesson       Lesson?           @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  lessonId     String?
+  gameSlug     String?
+  minStars     Int               @default(1)
   /// Bài đề: mọi lượt đã nộp của đề đều tính.
-  exam      Exam?             @relation(fields: [examId], references: [id], onDelete: Cascade)
-  examId    String?
+  exam         Exam?             @relation(fields: [examId], references: [id], onDelete: Cascade)
+  examId       String?
+  /// Bài luyện dạng (C5): chỉ tính lượt "Luyện" riêng dạng này, từ lúc giao bài (`createdAt`).
+  practiceType QuestionType?
+  /// Bài luyện dạng: % câu đúng tối thiểu trong một lượt (0 = làm xong là được).
+  minPercent   Int               @default(0)
   /// true = mọi học sinh (đúng cấp học của nội dung); false = các lớp trong `classes`.
-  forAll    Boolean           @default(false)
-  classes   AssignmentClass[]
-  dueAt     DateTime
-  createdAt DateTime          @default(now())
-  updatedAt DateTime          @updatedAt
+  forAll       Boolean           @default(false)
+  classes      AssignmentClass[]
+  dueAt        DateTime
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
 
   @@index([dueAt])
 }
@@ -377,6 +383,7 @@ model Student {
   passwordChangedAt DateTime       @default(now())
   sessions          PlaySession[]
   examAttempts      ExamAttempt[]
+  practiceSets      PracticeSet[]
   badges            StudentBadge[]
   createdAt         DateTime       @default(now())
   updatedAt         DateTime       @updatedAt
@@ -429,6 +436,40 @@ model PlayQuestionAnswer {
   attempts   Int         @default(1)
 
   @@index([sessionId])
+  @@index([questionId])
+}
+
+// ───────────── Vững mọi dạng bài (C5) ─────────────
+
+/// Một lượt "Luyện dạng yếu": máy chủ chọn câu theo dạng em còn yếu, chấm từng câu ngay khi em trả lời.
+model PracticeSet {
+  id          String           @id @default(cuid())
+  student     Student          @relation(fields: [studentId], references: [id])
+  studentId   String
+  /// Dạng em chọn luyện riêng; null = máy chọn các dạng yếu.
+  focusType   QuestionType?
+  /// Câu được phát, theo thứ tự hiện.
+  questionIds String[]
+  startedAt   DateTime         @default(now())
+  /// Đặt khi em làm xong câu cuối.
+  finishedAt  DateTime?
+  answers     PracticeAnswer[]
+
+  @@index([studentId, startedAt])
+}
+
+/// Mỗi câu chỉ chấm một lần (lần đầu em trả lời).
+model PracticeAnswer {
+  set        PracticeSet @relation(fields: [setId], references: [id], onDelete: Cascade)
+  setId      String
+  question   Question    @relation(fields: [questionId], references: [id])
+  questionId String
+  /// Theo thứ tự lựa chọn gốc.
+  response   Json?
+  correct    Boolean
+  answeredAt DateTime    @default(now())
+
+  @@id([setId, questionId])
   @@index([questionId])
 }
 

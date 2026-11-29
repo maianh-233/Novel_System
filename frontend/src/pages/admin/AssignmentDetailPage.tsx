@@ -66,6 +66,7 @@ function Detail({ data }: { data: AssignmentDetail }) {
     (r) => r.status === 'todo' || r.status === 'overdue',
   );
   const isExam = data.target.kind === 'exam';
+  const isPractice = data.target.kind === 'practice';
 
   // Dán vào nhóm Zalo / tin nhắn phụ huynh: "7A: An, Bình".
   const copyNotDone = async () => {
@@ -178,10 +179,18 @@ function Detail({ data }: { data: AssignmentDetail }) {
                   <th className="px-4 py-2.5 font-medium">Lớp</th>
                   <th className="px-4 py-2.5 font-medium">Trạng thái</th>
                   <th className="px-4 py-2.5 font-medium">
-                    {isExam ? 'Điểm cao nhất' : 'Sao cao nhất'}
+                    {isExam
+                      ? 'Điểm cao nhất'
+                      : isPractice
+                        ? 'Đúng cao nhất'
+                        : 'Sao cao nhất'}
                   </th>
                   <th className="px-4 py-2.5 text-right font-medium">
-                    {isExam ? 'Lượt nộp' : 'Lượt chơi'}
+                    {isExam
+                      ? 'Lượt nộp'
+                      : isPractice
+                        ? 'Lượt luyện'
+                        : 'Lượt chơi'}
                   </th>
                   <th className="px-4 py-2.5 font-medium">Xong lúc</th>
                 </tr>
@@ -213,6 +222,8 @@ function Detail({ data }: { data: AssignmentDetail }) {
                         <span className="text-ink/45">—</span>
                       ) : isExam ? (
                         `${formatScore(r.best)}/10`
+                      ) : isPractice ? (
+                        `${r.best}%`
                       ) : (
                         <StarCount n={r.best} />
                       )}

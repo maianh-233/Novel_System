@@ -8,7 +8,9 @@ import { NotFoundPage } from './pages/NotFoundPage';
 import { AttemptPage } from './pages/student/AttemptPage';
 import { ExamsPage } from './pages/student/ExamsPage';
 import { HomePage } from './pages/student/HomePage';
+import { MasteryPage } from './pages/student/MasteryPage';
 import { PlayPage } from './pages/student/PlayPage';
+import { PracticePage } from './pages/student/PracticePage';
 import { ProfilePage } from './pages/student/ProfilePage';
 import { StudentLoginPage } from './pages/student/StudentLoginPage';
 
@@ -63,6 +65,10 @@ const adminPages = {
   assignment: () =>
     import('./pages/admin/AssignmentDetailPage').then((m) => ({
       Component: m.AssignmentDetailPage,
+    })),
+  mastery: () =>
+    import('./pages/admin/MasteryPage').then((m) => ({
+      Component: m.AdminMasteryPage,
     })),
   games: () =>
     import('./pages/admin/GamesPage').then((m) => ({ Component: m.GamesPage })),
@@ -133,6 +139,8 @@ export const router = createBrowserRouter([
           { path: 'me', element: <ProfilePage /> },
           { path: 'exams', element: <ExamsPage /> },
           { path: 'exams/attempts/:id', element: <AttemptPage /> },
+          { path: 'practice', element: <MasteryPage /> },
+          { path: 'practice/:id', element: <PracticePage /> },
         ],
       },
     ],
@@ -161,6 +169,7 @@ export const router = createBrowserRouter([
           { path: 'exams/:id/results', lazy: adminPages.examResults },
           { path: 'assignments', lazy: adminPages.assignments },
           { path: 'assignments/:id', lazy: adminPages.assignment },
+          { path: 'mastery', lazy: adminPages.mastery },
           { path: 'games', lazy: adminPages.games },
           { path: 'classes', lazy: adminPages.classes },
           { path: 'students', lazy: adminPages.students },

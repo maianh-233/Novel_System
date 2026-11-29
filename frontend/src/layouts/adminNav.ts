@@ -9,6 +9,7 @@ import {
   Library,
   NotebookPen,
   School,
+  Target,
   Shapes,
   Users,
   type LucideIcon,
@@ -53,6 +54,11 @@ export const ADMIN_NAV: AdminNavItem[] = [
     path: 'assignments',
     label: 'Bài tập',
     icon: NotebookPen,
+  },
+  {
+    path: 'mastery',
+    label: 'Dạng bài',
+    icon: Target,
   },
   {
     path: 'games',

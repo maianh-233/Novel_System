@@ -1,6 +1,7 @@
 import { NotebookPen, Plus } from 'lucide-react';
+import { QUESTION_TYPES, type QuestionType } from '@novel/shared';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { AssignmentDialog } from '../../components/admin/AssignmentDialog';
 import {
   Badge,
@@ -17,14 +18,22 @@ import { formatDateTime } from '../../utils/dates';
 
 export function AssignmentsPage() {
   const { data, isPending, error } = useAssignments();
-  const [creating, setCreating] = useState(false);
+  // Từ trang Dạng bài: /admin/assignments?practiceType=word_form → mở sẵn bài luyện dạng đó.
+  const [params, setParams] = useSearchParams();
+  const preset = params.get('practiceType');
+  const presetType = (QUESTION_TYPES as readonly string[]).includes(
+    preset ?? '',
+  )
+    ? (preset as QuestionType)
+    : undefined;
+  const [creating, setCreating] = useState(!!presetType);
   const [now] = useState(() => new Date());
 
   return (
     <>
       <PageHeader
         title="Bài tập"
-        description="Giao một Unit + game (vd: tối thiểu 2 sao) hoặc một đề cho lớp nào đó hoặc cho tất cả, kèm hạn nộp. Tiến độ tính từ lượt chơi và bài thi của các em, không cần chấm tay."
+        description="Giao một Unit + game (vd: tối thiểu 2 sao), một đề, hoặc luyện một dạng bài cho lớp nào đó hoặc cho tất cả, kèm hạn nộp. Tiến độ tính từ lượt chơi, bài thi và bài luyện của các em, không cần chấm tay."
         actions={
           <Button
             variant="primary"
@@ -88,7 +97,15 @@ export function AssignmentsPage() {
           </div>
         )}
       </div>
-      {creating && <AssignmentDialog onClose={() => setCreating(false)} />}
+      {creating && (
+        <AssignmentDialog
+          practiceType={presetType}
+          onClose={() => {
+            setCreating(false);
+            if (preset) setParams({}, { replace: true });
+          }}
+        />
+      )}
     </>
   );
 }

@@ -12,3 +12,4 @@ export * from './questions.js';
 export * from './question-import.js';
 export * from './exams.js';
 export * from './assignments.js';
+export * from './mastery.js';

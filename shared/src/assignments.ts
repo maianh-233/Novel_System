@@ -6,14 +6,19 @@
 import { z } from 'zod';
 import type { Stage } from './classes.js';
 import type { ExamState } from './exams.js';
+import { QUESTION_TYPES, type QuestionType } from './questions.js';
 
-export const ASSIGNMENT_KINDS = ['lesson_game', 'exam'] as const;
+export const ASSIGNMENT_KINDS = ['lesson_game', 'exam', 'practice'] as const;
 export type AssignmentKind = (typeof ASSIGNMENT_KINDS)[number];
 
 export const ASSIGNMENT_KIND_LABEL: Record<AssignmentKind, string> = {
   lesson_game: 'Chơi game theo Unit',
   exam: 'Làm đề',
+  practice: 'Luyện dạng bài',
 };
+
+/** Bài luyện dạng: mức đạt trong một lượt (0 = chỉ cần làm xong một lượt). */
+export const PRACTICE_PASS_OPTIONS = [0, 50, 70, 90] as const;
 
 const id = z.string().min(1).max(40);
 const isoDate = z.string().datetime({
@@ -34,6 +39,10 @@ const assignmentFields = z.object({
   lessonId: id.nullable(),
   gameSlug: z.string().trim().min(1).max(40).nullable(),
   examId: id.nullable(),
+  /** Bài luyện dạng (C5): dạng câu hỏi em phải luyện. */
+  practiceType: z.enum(QUESTION_TYPES).nullable(),
+  /** Bài luyện dạng: đúng ít nhất bấy nhiêu % trong một lượt thì tính là xong (0 = làm xong là được). */
+  minPercent: z.coerce.number().int().min(0).max(100),
   /** Bài game: đạt ít nhất bấy nhiêu sao trong một lượt thì tính là xong. */
   minStars: z.coerce.number().int().min(1).max(3),
   /** true = giao cho mọi học sinh (đúng cấp học của nội dung); bỏ qua `classIds`. */
@@ -65,6 +74,12 @@ function checkShape(v: Partial<Fields>, ctx: z.RefinementCtx) {
   }
   if (v.kind === 'exam' && !v.examId)
     ctx.addIssue({ code: 'custom', path: ['examId'], message: 'Chọn đề' });
+  if (v.kind === 'practice' && !v.practiceType)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['practiceType'],
+      message: 'Chọn dạng bài',
+    });
   if (v.forAll === false && v.classIds?.length === 0)
     ctx.addIssue({
       code: 'custom',
@@ -75,8 +90,12 @@ function checkShape(v: Partial<Fields>, ctx: z.RefinementCtx) {
 
 /** Bỏ các trường không thuộc loại bài (vd: bài đề thì không có Unit / game). */
 function normalize<T extends Partial<Fields>>(v: T): T {
-  if (v.kind === 'lesson_game') return { ...v, examId: null };
-  if (v.kind === 'exam') return { ...v, lessonId: null, gameSlug: null };
+  if (v.kind === 'lesson_game')
+    return { ...v, examId: null, practiceType: null };
+  if (v.kind === 'exam')
+    return { ...v, lessonId: null, gameSlug: null, practiceType: null };
+  if (v.kind === 'practice')
+    return { ...v, lessonId: null, gameSlug: null, examId: null };
   return v;
 }
 
@@ -85,6 +104,8 @@ export const assignmentCreateSchema = assignmentFields
     lessonId: id.nullable().default(null),
     gameSlug: assignmentFields.shape.gameSlug.default(null),
     examId: id.nullable().default(null),
+    practiceType: assignmentFields.shape.practiceType.default(null),
+    minPercent: assignmentFields.shape.minPercent.default(0),
     minStars: assignmentFields.shape.minStars.default(1),
     forAll: z.boolean().default(false),
     classIds: assignmentFields.shape.classIds.default([]),
@@ -125,7 +146,7 @@ export const ASSIGNMENT_STATUS_LABEL: Record<AssignmentStatus, string> = {
 /** Một lần em làm: một lượt chơi đã kết thúc hoặc một bài thi đã nộp. */
 export interface Completion {
   at: Date;
-  /** Số sao (bài game) hoặc điểm thang 10 (bài đề). */
+  /** Số sao (bài game), điểm thang 10 (bài đề) hoặc % câu đúng (bài luyện dạng). */
   value: number;
 }
 
@@ -200,6 +221,11 @@ export type AssignmentTarget =
   | {
       kind: 'exam';
       exam: { id: string; title: string };
+    }
+  | {
+      kind: 'practice';
+      type: QuestionType;
+      minPercent: number;
     };
 
 export interface AssignmentSummary {
@@ -281,6 +307,7 @@ export interface PlayAssignment {
   open:
     | { kind: 'lesson_game'; gameSlug: string; lessonId: string }
     | { kind: 'exam'; examId: string }
+    | { kind: 'practice'; type: QuestionType }
     | null;
   unavailable: string | null;
   target: AssignmentTarget;
@@ -298,5 +325,6 @@ export type AssignmentErrorCode =
   | 'game_not_in_lesson'
   | 'unknown_exam'
   | 'exam_unpublished'
+  | 'no_practice_questions'
   | 'unknown_class'
   | 'audience_mismatch';

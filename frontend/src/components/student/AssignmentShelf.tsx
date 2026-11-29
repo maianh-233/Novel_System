@@ -1,7 +1,13 @@
-import { ASSIGNMENT_STATUS_LABEL, type PlayAssignment } from '@novel/shared';
+import {
+  ASSIGNMENT_STATUS_LABEL,
+  QUESTION_TYPE_INFO,
+  type PlayAssignment,
+  type QuestionType,
+} from '@novel/shared';
 import { Check, Loader2, NotebookPen, Star } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
+import { useStartPractice } from '../../hooks/useMastery';
 import { usePlayAssignments } from '../../hooks/useStudentAssignments';
 import { useStartAttempt } from '../../hooks/useStudentExams';
 import { useStudentMe } from '../../hooks/useStudentSession';
@@ -22,6 +28,7 @@ export function AssignmentShelf() {
   const { data } = usePlayAssignments(!!me);
   const [showDone, setShowDone] = useState(false);
   const start = useStartAttempt();
+  const practise = useStartPractice();
   const navigate = useNavigate();
   if (!me || !data || data.length === 0) return null;
 
@@ -40,6 +47,12 @@ export function AssignmentShelf() {
           `/exams/attempts/${r.status === 'in_progress' ? r.attempt.id : r.result.id}`,
         ),
     });
+
+  const openPractice = (type: QuestionType) =>
+    practise.mutate(type, {
+      onSuccess: (v) => navigate(`/practice/${v.id}`),
+    });
+  const error = start.error ?? practise.error;
 
   return (
     <section aria-labelledby="assignments-heading">
@@ -65,9 +78,9 @@ export function AssignmentShelf() {
         </div>
       </div>
 
-      {start.isError && (
+      {error && (
         <p role="alert" className="sticker mt-4 bg-tomato/15 px-4 py-3">
-          {errorMessage(start.error)}
+          {errorMessage(error)}
         </p>
       )}
 
@@ -78,11 +91,15 @@ export function AssignmentShelf() {
               <AssignmentCard
                 a={a}
                 busy={
-                  start.isPending &&
-                  a.open?.kind === 'exam' &&
-                  start.variables === a.open.examId
+                  (start.isPending &&
+                    a.open?.kind === 'exam' &&
+                    start.variables === a.open.examId) ||
+                  (practise.isPending &&
+                    a.open?.kind === 'practice' &&
+                    practise.variables === a.open.type)
                 }
                 onExam={openExam}
+                onPractice={openPractice}
               />
             </li>
           ))}
@@ -106,10 +123,12 @@ function AssignmentCard({
   a,
   busy,
   onExam,
+  onPractice,
 }: {
   a: PlayAssignment;
   busy: boolean;
   onExam: (examId: string) => void;
+  onPractice: (type: QuestionType) => void;
 }) {
   const { target: t, open } = a;
   const done = a.status === 'done' || a.status === 'late';
@@ -117,7 +136,9 @@ function AssignmentCard({
   const what =
     t.kind === 'exam'
       ? `Làm đề: ${t.exam.title}`
-      : `${t.game.name} · ${t.lesson.title} · đạt ${t.minStars} sao`;
+      : t.kind === 'practice'
+        ? `Luyện dạng ${QUESTION_TYPE_INFO[t.type].label} · ${t.minPercent ? `đúng từ ${t.minPercent}%` : 'làm hết một lượt'}`
+        : `${t.game.name} · ${t.lesson.title} · đạt ${t.minStars} sao`;
   const action = done
     ? 'Làm lại'
     : a.status === 'overdue'
@@ -153,6 +174,8 @@ function AssignmentCard({
           <span className="inline-flex items-center gap-1 text-ink/70">
             {t.kind === 'exam' ? (
               `Điểm cao nhất: ${formatScore(a.best)}/10`
+            ) : t.kind === 'practice' ? (
+              `Đúng cao nhất: ${a.best}%`
             ) : (
               <>
                 Sao cao nhất: {a.best}
@@ -177,6 +200,17 @@ function AssignmentCard({
             type="button"
             disabled={busy}
             onClick={() => onExam(open.examId)}
+            className={`${buttonClass} bg-sky`}
+          >
+            {busy && <Loader2 aria-hidden className="size-4 animate-spin" />}
+            {action}
+          </button>
+        )}
+        {open?.kind === 'practice' && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onPractice(open.type)}
             className={`${buttonClass} bg-sky`}
           >
             {busy && <Loader2 aria-hidden className="size-4 animate-spin" />}

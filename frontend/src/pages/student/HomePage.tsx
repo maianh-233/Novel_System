@@ -1,5 +1,6 @@
 import { AssignmentShelf } from '../../components/student/AssignmentShelf';
 import { ExamShelf } from '../../components/student/ExamShelf';
+import { MasteryShelf } from '../../components/student/MasteryShelf';
 import { GameSticker } from '../../components/student/GameSticker';
 import { TopicShelf } from '../../components/student/TopicShelf';
 import { WordOfTheDay } from '../../components/student/WordOfTheDay';
@@ -19,7 +20,11 @@ export function HomePage() {
     <div className="flex flex-col gap-14">
       <AssignmentShelf />
 
-      <ExamShelf />
+      {/* Hai lối vào nằm sát nhau; không có cái nào thì bỏ cả khoảng trống. */}
+      <div className="flex flex-col gap-4 empty:hidden">
+        <ExamShelf />
+        <MasteryShelf />
+      </div>
 
       <WordOfTheDay />
 

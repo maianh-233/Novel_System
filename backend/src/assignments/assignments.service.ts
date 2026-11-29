@@ -7,6 +7,7 @@ import {
   isGameForLearner,
   isLessonForLearner,
   learnerOf,
+  QUESTION_TYPE_INFO,
   sortForStudent,
   sortProgressRows,
   STUDENT_HISTORY_DAYS,
@@ -75,8 +76,12 @@ type RosterStudent = Prisma.StudentGetPayload<{ select: typeof studentSelect }>;
 
 const DAY_MS = 24 * 3600_000;
 
+/** Luyện dạng bài dành cho cấp 2 (giống game ngữ pháp). */
+const canPractise = (learner: Learner) => learner.stage === 'secondary';
+
 /** Em có làm được nội dung của bài không (đúng cấp học / khối của Unit, game, đề). */
 function fitsLearner(a: AssignmentRow, learner: Learner): boolean {
+  if (a.kind === 'practice') return canPractise(learner);
   const content = a.kind === 'lesson_game' ? a.lesson : a.exam;
   if (!content || !isLessonForLearner(content, learner)) return false;
   if (a.kind === 'lesson_game') {
@@ -96,9 +101,39 @@ const progressWindow = (a: AssignmentRow) => ({
 });
 
 const passes = (a: AssignmentRow) => (c: Completion) =>
-  a.kind === 'exam' ? true : c.value >= a.minStars;
+  a.kind === 'exam'
+    ? true
+    : a.kind === 'practice'
+      ? c.value >= a.minPercent
+      : c.value >= a.minStars;
+
+/** % câu đúng của một lượt luyện. */
+const practicePercent = (set: {
+  questionIds: string[];
+  answers: { correct: boolean }[];
+}) =>
+  set.questionIds.length
+    ? Math.round(
+        (set.answers.filter((x) => x.correct).length * 100) /
+          set.questionIds.length,
+      )
+    : 0;
+
+const finishedPracticeSelect = {
+  studentId: true,
+  focusType: true,
+  finishedAt: true,
+  questionIds: true,
+  answers: { select: { correct: true } },
+} satisfies Prisma.PracticeSetSelect;
 
 function toTarget(a: AssignmentRow): AssignmentTarget {
+  if (a.kind === 'practice')
+    return {
+      kind: 'practice',
+      type: a.practiceType!,
+      minPercent: a.minPercent,
+    };
   if (a.kind === 'exam') {
     return {
       kind: 'exam',
@@ -168,6 +203,8 @@ export class AssignmentsService {
       lessonId: cur.lessonId,
       gameSlug: cur.gameSlug,
       examId: cur.examId,
+      practiceType: cur.practiceType,
+      minPercent: cur.minPercent,
       minStars: cur.minStars,
       forAll: cur.forAll,
       classIds: cur.classes.map((c) => c.classId),
@@ -230,7 +267,22 @@ export class AssignmentsService {
    */
   private async checkContent(data: Create): Promise<void> {
     let audience: (learner: Learner) => boolean;
-    if (data.kind === 'lesson_game') {
+    if (data.kind === 'practice') {
+      const type = data.practiceType!;
+      const count = await this.prisma.question.count({
+        where: {
+          type,
+          status: 'ACTIVE',
+          OR: [{ stage: 'secondary' }, { stage: null }],
+        },
+      });
+      if (count === 0)
+        throw invalid(
+          'no_practice_questions',
+          `Ngân hàng chưa có câu "${QUESTION_TYPE_INFO[type].label}" nào cho cấp 2. Thêm câu hỏi dạng này trước.`,
+        );
+      audience = canPractise;
+    } else if (data.kind === 'lesson_game') {
       const lesson = await this.prisma.lesson.findUnique({
         where: { id: data.lessonId! },
       });
@@ -327,7 +379,18 @@ export class AssignmentsService {
       by.set(studentId, [...(by.get(studentId) ?? []), c]);
     if (studentIds.length === 0) return by;
 
-    if (a.kind === 'exam') {
+    if (a.kind === 'practice') {
+      const sets = await this.prisma.practiceSet.findMany({
+        where: {
+          focusType: a.practiceType!,
+          studentId: { in: studentIds },
+          finishedAt: { gte: a.createdAt },
+        },
+        select: finishedPracticeSelect,
+      });
+      for (const s of sets)
+        add(s.studentId, { at: s.finishedAt!, value: practicePercent(s) });
+    } else if (a.kind === 'exam') {
       // Bài quá giờ chưa nộp được chấm trước, để bảng tiến độ không thiếu em nào.
       await this.attempts.finalizeOverdue({ examId: a.examId! });
       const attempts = await this.prisma.examAttempt.findMany({
@@ -448,7 +511,10 @@ export class AssignmentsService {
     await this.attempts.finalizeOverdue({ studentId }, now);
     const examIds = mine.flatMap((a) => (a.examId ? [a.examId] : []));
     const lessonIds = mine.flatMap((a) => (a.lessonId ? [a.lessonId] : []));
-    const [attempts, sessions, games] = await Promise.all([
+    const practiceTypes = mine.flatMap((a) =>
+      a.practiceType ? [a.practiceType] : [],
+    );
+    const [attempts, sessions, games, practiceSets] = await Promise.all([
       this.prisma.examAttempt.findMany({
         where: { studentId, examId: { in: examIds } },
         orderBy: { startedAt: 'desc' },
@@ -476,6 +542,14 @@ export class AssignmentsService {
         where: { slug: { in: mine.flatMap((a) => a.gameSlug ?? []) } },
         include: { lessons: { where: { lessonId: { in: lessonIds } } } },
       }),
+      this.prisma.practiceSet.findMany({
+        where: {
+          studentId,
+          focusType: { in: practiceTypes },
+          finishedAt: { not: null },
+        },
+        select: finishedPracticeSelect,
+      }),
     ]);
     const gameBySlug = new Map(games.map((g) => [g.slug, g]));
 
@@ -486,7 +560,14 @@ export class AssignmentsService {
       let state: PlayAssignment['examState'] = null;
       let attemptId: string | null = null;
 
-      if (a.kind === 'exam') {
+      if (a.kind === 'practice') {
+        const type = a.practiceType!;
+        completions = practiceSets
+          .filter((s) => s.focusType === type)
+          .map((s) => ({ at: s.finishedAt!, value: practicePercent(s) }));
+        if (canPractise(learner)) open = { kind: 'practice', type };
+        else unavailable = 'Bài này dành cho học sinh cấp 2';
+      } else if (a.kind === 'exam') {
         const exam = a.exam!;
         const mineAttempts = attempts.filter((t) => t.examId === exam.id);
         completions = mineAttempts.flatMap((t) =>

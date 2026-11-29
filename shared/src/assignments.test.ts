@@ -186,6 +186,8 @@ describe('assignmentCreateSchema', () => {
       lessonId: null,
       gameSlug: null,
       examId: 'e1',
+      practiceType: null,
+      minPercent: 0,
       minStars: 1,
       forAll: false,
     };
@@ -253,5 +255,48 @@ describe('sắp xếp', () => {
       'Chi',
       'An',
     ]);
+  });
+});
+
+describe('bài luyện dạng (C5)', () => {
+  const base = {
+    title: 'Luyện Word form',
+    kind: 'practice' as const,
+    forAll: true,
+    dueAt: '2026-12-03T07:00:00+07:00',
+  };
+
+  it('cần chọn dạng bài', () => {
+    const r = assignmentCreateSchema.safeParse(base);
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0].path).toEqual(['practiceType']);
+  });
+
+  it('bỏ các trường của loại bài khác', () => {
+    const r = assignmentCreateSchema.parse({
+      ...base,
+      practiceType: 'word_form',
+      minPercent: 70,
+      lessonId: 'l1',
+      gameSlug: 'grammar-rush',
+      examId: 'e1',
+    });
+    expect(r).toMatchObject({
+      practiceType: 'word_form',
+      minPercent: 70,
+      lessonId: null,
+      gameSlug: null,
+      examId: null,
+    });
+  });
+
+  it('bài game / đề không giữ dạng bài', () => {
+    const r = assignmentCreateSchema.parse({
+      ...base,
+      kind: 'exam',
+      examId: 'e1',
+      practiceType: 'word_form',
+    });
+    expect(r.practiceType).toBeNull();
   });
 });

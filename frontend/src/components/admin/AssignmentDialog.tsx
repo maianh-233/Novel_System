@@ -4,11 +4,15 @@ import {
   isGameForLearner,
   isLessonForLearner,
   learnerOf,
+  PRACTICE_PASS_OPTIONS,
+  QUESTION_TYPE_INFO,
+  QUESTION_TYPES,
   type AssignmentDetail,
   type AssignmentKind,
   type AssignmentSummary,
   type ClassGroupAdmin,
   type Learner,
+  type QuestionType,
 } from '@novel/shared';
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
@@ -33,12 +37,14 @@ import {
 
 type Errors = Partial<Record<string, string>>;
 
-/** Tạo (không có `editing`) hoặc sửa bài tập. */
+/** Tạo (không có `editing`) hoặc sửa bài tập. `practiceType`: mở sẵn bài luyện dạng đó. */
 export function AssignmentDialog({
   editing,
+  practiceType: presetType,
   onClose,
 }: {
   editing?: AssignmentSummary;
+  practiceType?: QuestionType;
   onClose: () => void;
 }) {
   const navigate = useNavigate();
@@ -48,7 +54,12 @@ export function AssignmentDialog({
   const classes = useClasses();
 
   const t = editing?.target;
-  const [kind, setKind] = useState<AssignmentKind>(t?.kind ?? 'lesson_game');
+  const [kind, setKind] = useState<AssignmentKind>(
+    t?.kind ?? (presetType ? 'practice' : 'lesson_game'),
+  );
+  const [practiceType, setPracticeType] = useState<QuestionType | ''>(
+    t?.kind === 'practice' ? t.type : (presetType ?? ''),
+  );
   const [lessonId, setLessonId] = useState(
     t?.kind === 'lesson_game' ? t.lesson.id : '',
   );
@@ -72,6 +83,7 @@ export function AssignmentDialog({
   /** Lớp có làm được nội dung đang chọn không (đúng cấp học / khối). */
   const fits = (c: ClassGroupAdmin) => {
     const learner: Learner = learnerOf(c);
+    if (kind === 'practice') return learner.stage === 'secondary';
     if (kind === 'exam') return !exam || isLessonForLearner(exam, learner);
     if (!lesson) return true;
     const def = gameSlug ? findGame(gameSlug) : undefined;
@@ -85,11 +97,15 @@ export function AssignmentDialog({
     classes.data?.filter((c) => !c.isArchived || classIds.includes(c.id)) ?? [];
 
   const suggestedTitle =
-    kind === 'exam'
-      ? (exam?.title ?? '')
-      : lesson && game
-        ? `${lesson.title} – ${game.name}`
-        : '';
+    kind === 'practice'
+      ? practiceType
+        ? `Luyện ${QUESTION_TYPE_INFO[practiceType].label}`
+        : ''
+      : kind === 'exam'
+        ? (exam?.title ?? '')
+        : lesson && game
+          ? `${lesson.title} – ${game.name}`
+          : '';
 
   const mutation = editing ? update : create;
 
@@ -103,6 +119,8 @@ export function AssignmentDialog({
       lessonId: lessonId || null,
       gameSlug: gameSlug || null,
       examId: examId || null,
+      practiceType: practiceType || null,
+      minPercent: form.get('minPercent') ?? 0,
       minStars: form.get('minStars') ?? 1,
       forAll,
       classIds: forAll ? [] : classIds,
@@ -156,7 +174,7 @@ export function AssignmentDialog({
       >
         <fieldset>
           <legend className="text-sm font-medium">Loại bài</legend>
-          <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
+          <div className="mt-1.5 grid gap-2 sm:grid-cols-3">
             {(
               [
                 [
@@ -165,6 +183,11 @@ export function AssignmentDialog({
                   'vd: Unit 3 – Word Builder, tối thiểu 2 sao',
                 ],
                 ['exam', 'Làm một đề', 'Đề đã công khai; nộp bài là xong'],
+                [
+                  'practice',
+                  'Luyện một dạng bài',
+                  'vd: Word form, đúng từ 70% trong một lượt',
+                ],
               ] as const
             ).map(([value, label, hint]) => (
               <label
@@ -188,7 +211,41 @@ export function AssignmentDialog({
           </div>
         </fieldset>
 
-        {kind === 'lesson_game' ? (
+        {kind === 'practice' ? (
+          <div className="grid gap-4 sm:grid-cols-[1fr_12rem]">
+            <SelectField
+              label="Dạng bài"
+              value={practiceType}
+              error={errors.practiceType}
+              onChange={(e) =>
+                setPracticeType(e.target.value as QuestionType | '')
+              }
+            >
+              <option value="">— Chọn dạng —</option>
+              {QUESTION_TYPES.map((qt) => (
+                <option key={qt} value={qt}>
+                  {QUESTION_TYPE_INFO[qt].label}
+                </option>
+              ))}
+            </SelectField>
+            <SelectField
+              label="Xong khi"
+              name="minPercent"
+              defaultValue={t?.kind === 'practice' ? t.minPercent : 70}
+            >
+              {PRACTICE_PASS_OPTIONS.map((p) => (
+                <option key={p} value={p}>
+                  {p === 0 ? 'Làm xong một lượt' : `Đúng từ ${p}%`}
+                </option>
+              ))}
+            </SelectField>
+            <p className="text-sm text-ink/60 sm:col-span-2">
+              Máy lấy câu dạng này trong ngân hàng (mỗi lượt tới 12 câu, câu em
+              từng sai hỏi lại trước). Chỉ tính lượt luyện từ lúc giao bài. Dành
+              cho học sinh cấp 2.
+            </p>
+          </div>
+        ) : kind === 'lesson_game' ? (
           <div className="grid gap-4 sm:grid-cols-[1fr_1fr_8rem]">
             <SelectField
               label="Unit"
@@ -266,7 +323,7 @@ export function AssignmentDialog({
           hint={
             editing
               ? undefined
-              : 'Để trống thì dùng tên Unit + game hoặc tên đề.'
+              : 'Để trống thì dùng tên Unit + game, tên đề hoặc tên dạng bài.'
           }
           error={errors.title}
         />

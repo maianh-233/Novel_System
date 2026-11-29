@@ -1,8 +1,10 @@
-import type { AssignmentSummary } from '@novel/shared';
+import { QUESTION_TYPE_INFO, type AssignmentSummary } from '@novel/shared';
 
 /** "Unit 3 · Word Builder · ≥ 2 sao" hoặc "Đề: Kiểm tra 15 phút". */
 export function targetLabel(a: Pick<AssignmentSummary, 'target'>): string {
   const t = a.target;
+  if (t.kind === 'practice')
+    return `Luyện dạng: ${QUESTION_TYPE_INFO[t.type].label} · ${t.minPercent ? `đúng từ ${t.minPercent}%` : 'làm xong một lượt'}`;
   return t.kind === 'exam'
     ? `Đề: ${t.exam.title}`
     : `${t.lesson.title} · ${t.game.name} · tối thiểu ${t.minStars} sao`;
